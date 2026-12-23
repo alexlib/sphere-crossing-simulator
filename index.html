@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sphere crossing simulator</title>
+<meta name="claude:search" content="A calculator for planning a laboratory experiment in which a sphere settles through a density interface between two fluid layers. You enter sphere size and weight, layer densities, viscosities and interface thickness, and it plots the predicted speed and depth and says whether the sphere bounces, slows or passes. It also shows the bounce limit for the setup and warns when the inputs are outside the tested range.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* layout: inputs in a left column, results on the right; stacks to one column on a phone */
+:root{--bg:#f4f6f8;--surface:#ffffff;--ink:#17212b;--muted:#5a6775;--line:#dde3e9;--accent:#257de0;--accent-soft:#cfe2f8;--ghost:#8a96a3;--band:#eef1f4;
+  --rev:#c2410c;--rev-bg:#fde8dd;--min:#1d5fb0;--min-bg:#dfeaf8;--pass:#0f7a56;--pass-bg:#dcf2ea;--warn:#8a5a00;--warn-bg:#fbefd2;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#12171d;--surface:#1a2129;--ink:#e6ebf0;--muted:#9aa6b2;--line:#2c3640;--accent:#5aa2ee;--accent-soft:#23405f;--ghost:#74808c;--band:#222b34;
+  --rev:#f0895a;--rev-bg:#3d2418;--min:#7fb4f0;--min-bg:#1c2f47;--pass:#4fc79b;--pass-bg:#16352b;--warn:#e0b354;--warn-bg:#3a2f14}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#12171d;--surface:#1a2129;--ink:#e6ebf0;--muted:#9aa6b2;--line:#2c3640;--accent:#5aa2ee;--accent-soft:#23405f;--ghost:#74808c;--band:#222b34;
+  --rev:#f0895a;--rev-bg:#3d2418;--min:#7fb4f0;--min-bg:#1c2f47;--pass:#4fc79b;--pass-bg:#16352b;--warn:#e0b354;--warn-bg:#3a2f14}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.45}
+h1,h2{text-wrap:balance;margin:0}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.wrap{max-width:1180px;margin:0 auto;padding:22px 18px 40px;display:flex;flex-direction:column;gap:18px}
+header h1{font-size:24px;font-weight:600}
+header p{margin:6px 0 0;color:var(--muted);max-width:68ch}
+</style>
+<div class="wrap">
+<header>
+  <h1>Sphere crossing simulator</h1>
+  <p>Enter the sphere and the two fluid layers as you would prepare them. The page solves the three equations of the model and shows what the sphere is predicted to do at the interface.</p>
+</header>
+
+<style>
+.grid{display:grid;grid-template-columns:330px minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px}
+.card h2{font-size:14px;font-weight:600;letter-spacing:.02em;margin-bottom:10px}
+form{display:flex;flex-direction:column;gap:14px}
+fieldset{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+legend{font-weight:600;font-size:13px;padding:0;margin-bottom:6px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 104px;gap:8px;align-items:center}
+.row label{color:var(--muted);font-size:13.5px}
+.row small{display:block;font-size:12px}
+input[type=number],select{width:100%;font:inherit;font-family:var(--mono);font-size:14px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+select{font-family:var(--sans)}
+input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.choice{display:flex;gap:8px;align-items:flex-start;font-size:13.5px;color:var(--muted)}
+.choice input{margin-top:3px;accent-color:var(--accent)}
+.hint{font-size:12.5px;color:var(--muted);margin:0}
+</style>
+<div class="grid">
+<div class="card">
+<form id="inputs" autocomplete="off">
+  <fieldset>
+    <legend>Start from</legend>
+    <select id="preset" aria-label="Example setup">
+      <option value="salt">Our salt series, 10 mm sphere</option>
+      <option value="gly">Our glycerol series, 10 mm sphere</option>
+      <option value="gly20">Proposed: 20 mm sphere in glycerol</option>
+      <option value="camassa">Camassa et al. 2022, 5 mm bead</option>
+      <option value="abaid">Abaid et al. 2004, 5 mm bead</option>
+    </select>
+  </fieldset>
+  <fieldset>
+    <legend>Sphere</legend>
+    <div class="row"><label for="D">Diameter (mm)</label><input id="D" type="number" step="0.1" min="0.5" value="10"></div>
+    <label class="choice"><input type="radio" name="wmode" id="wU2" checked><span>Weight from its settling speed in the lower-layer fluid (recommended)</span></label>
+    <div class="row"><label for="U2">Settling speed in lower layer (mm/s)</label><input id="U2" type="number" step="0.1" min="0" value="12"></div>
+    <label class="choice"><input type="radio" name="wmode" id="wRho"><span>Weight from the sphere density</span></label>
+    <div class="row"><label for="rhoS">Sphere density (kg/m³)</label><input id="rhoS" type="number" step="0.01" value="1129"></div>
+    <div class="row"><label for="unc">Uncertainty of the excess weight (± %)</label><input id="unc" type="number" step="1" min="0" max="80" value="10"></div>
+  </fieldset>
+  <fieldset>
+    <legend>Fluids</legend>
+    <div class="row"><label for="rho1">Upper layer density (kg/m³)</label><input id="rho1" type="number" step="0.1" value="1113.6"></div>
+    <div class="row"><label for="rho2">Lower layer density (kg/m³)</label><input id="rho2" type="number" step="0.1" value="1127"></div>
+    <div class="row"><label for="nu1">Upper viscosity (mm²/s)</label><input id="nu1" type="number" step="0.01" min="0.1" value="1.62"></div>
+    <div class="row"><label for="nu2">Lower viscosity (mm²/s)</label><input id="nu2" type="number" step="0.01" min="0.1" value="1.72"></div>
+    <div class="row"><label for="h">Interface thickness (mm)<small>covers 99% of the density change</small></label><input id="h" type="number" step="0.5" min="0.5" value="33"></div>
+  </fieldset>
+  <fieldset>
+    <legend>Release</legend>
+    <label class="choice"><input type="checkbox" id="term" checked><span>Reaches the interface at its settling speed in the upper layer</span></label>
+    <div class="row"><label for="Uin">Speed at the interface (mm/s)</label><input id="Uin" type="number" step="0.5" min="0" value="48"></div>
+  </fieldset>
+  <p class="hint">Sphere density and settling speed are two ways to give the same thing; the one not selected is filled in for you.</p>
+</form>
+</div>
+
+<div class="results" id="results">
+<style>
+.results{display:flex;flex-direction:column;gap:18px;min-width:0}
+.verdict{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.pill{font-weight:600;font-size:17px;padding:8px 16px;border-radius:999px}
+.pill.bounce{background:var(--rev-bg);color:var(--rev)}.pill.minimum{background:var(--min-bg);color:var(--min)}.pill.crossing{background:var(--pass-bg);color:var(--pass)}.pill.none{background:var(--warn-bg);color:var(--warn)}
+.verdict p{margin:0;color:var(--muted);flex:1 1 280px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:14px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.tile .k{font-size:12.5px;color:var(--muted)}
+.tile .v{font-family:var(--mono);font-size:21px;font-weight:500;margin-top:2px}
+.tile .s{font-size:12.5px;color:var(--muted);margin-top:2px}
+</style>
+<div class="card">
+  <div class="verdict"><span class="pill" id="pill"></span><p id="verdictText"></p></div>
+  <div class="tiles">
+    <div class="tile"><div class="k">Slowest speed</div><div class="v" id="tUmin"></div><div class="s" id="tUminS"></div></div>
+    <div class="tile"><div class="k">Time to pass 12 diameters below</div><div class="v" id="tPass"></div><div class="s" id="tPassS"></div></div>
+    <div class="tile"><div class="k">This setup bounces if the sphere settles slower than</div><div class="v" id="tLim"></div><div class="s" id="tLimS"></div></div>
+  </div>
+</div>
+
+<style>
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+.chart svg{display:block;width:100%;height:auto}
+.chart .cap{font-size:12.5px;color:var(--muted);margin:6px 0 0}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--muted);margin-bottom:6px}
+.legend i{display:inline-block;width:18px;height:0;border-top:2px solid var(--accent);vertical-align:middle;margin-right:6px}
+.legend i.g{border-top:2px dashed var(--ghost)}.legend i.b{border-top:8px solid var(--accent-soft)}.legend i.z{border-top:8px solid var(--band)}
+.tip{font-family:var(--mono);font-size:12px;color:var(--ink);min-height:18px;margin-top:4px}
+</style>
+<div class="charts">
+  <div class="card chart"><h2>Speed against depth</h2>
+    <div class="legend"><span><i></i>predicted</span><span><i class="g"></i>with no carried fluid</span><span><i class="b"></i>range for the weight uncertainty</span><span><i class="z"></i>interface</span></div>
+    <svg id="cSpeed" viewBox="0 0 460 380" role="img" aria-label="Predicted speed of the sphere against depth"></svg><div class="tip" id="tipSpeed"></div></div>
+  <div class="card chart"><h2>Depth against time</h2>
+    <div class="legend"><span><i></i>predicted</span><span><i class="g"></i>with no carried fluid</span><span><i class="z"></i>interface</span></div>
+    <svg id="cTime" viewBox="0 0 460 380" role="img" aria-label="Predicted depth of the sphere against time"></svg><div class="tip" id="tipTime"></div></div>
+</div>
+
+<style>
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+td{padding:5px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right;font-family:var(--mono)}
+tr:last-child td{border-bottom:0}
+.notes{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:13.5px}
+.notes li.w{color:var(--warn)}
+.foot{font-size:12.5px;color:var(--muted);max-width:80ch;margin:0}
+</style>
+<div class="two">
+  <div class="card chart"><h2>Where this sphere sits</h2>
+    <div class="legend"><span><i style="border-top:8px solid var(--rev-bg)"></i>bounce (thin interface)</span><span><i class="z"></i>range of Ga covered by measurements</span></div>
+    <svg id="cMap" viewBox="0 0 460 300" role="img" aria-label="Lower-layer Froude number against Galileo number with the bounce limit"></svg>
+    <p class="cap">The curve is for an interface two diameters thick and equal viscosities. The limit for your exact setup is the number in the third tile.</p></div>
+  <div class="card"><h2>Numbers</h2><table id="numbers"><tbody></tbody></table></div>
+</div>
+<div class="card"><h2>How far to trust this</h2><ul class="notes" id="notes"></ul></div>
+<p class="foot">Model: position, speed and the mass deficit of light fluid carried by the sphere, with Schiller–Naumann drag. Carried volume 0.170 + 0.211 Fr₂ sphere volumes, lost over 2.95 diameters of travel and at a rate 0.29 ν₂/D² at rest. These four constants are fitted to measured spheres of 5–10 mm; they are not derived.</p>
+</div>
+</div>
+</div>
+
+<script>
+// ---------- model (same equations and constants as sphere_interface_model.py) ----------
+const G = 9.81, EPS_A = 0.170, EPS_B = 0.211, L_LOSS = 2.95, K_VISC = 0.29;
+function erf(x) { const s = x < 0 ? -1 : 1; x = Math.abs(x); const t = 1 / (1 + 0.3275911 * x);
+  const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return s * y; }
+function cd(Re) { return 24 / Re * (1 + 0.15 * Math.pow(Re, 0.687)); }
+function drag(U, rho, nu, D) { const Re = Math.abs(U) * D / nu + 1e-9; return 0.5 * rho * cd(Re) * Math.PI * D * D / 4 * U * Math.abs(U); }
+function terminalSpeed(rhoS, rho, nu, D) {
+  if (rhoS <= rho) return 0; const W = (rhoS - rho) * Math.PI * D * D * D / 6 * G; let lo = 0, hi = Math.sqrt(G * D);
+  while (drag(hi, rho, nu, D) < W) hi *= 2;
+  for (let i = 0; i < 80; i++) { const m = 0.5 * (lo + hi); if (drag(m, rho, nu, D) < W) lo = m; else hi = m; } return 0.5 * (lo + hi); }
+function densityFromSpeed(U2, rho, nu, D) { return rho + drag(U2, rho, nu, D) / (Math.PI * D * D * D / 6 * G); }
+function simulate(p, opt = {}) {
+  const { D, rho1, rho2, nu1, nu2, h, rhoS } = p; const V = Math.PI * D * D * D / 6, al = 3.64 / h;
+  const U1 = terminalSpeed(rhoS, rho1, nu1, D), U2 = terminalSpeed(rhoS, rho2, nu2, D); const gp = G * (rho2 - rho1) / rho2;
+  const Fr2 = U2 / Math.sqrt(gp * D); const force = opt.force !== false;
+  const eps = force ? EPS_A + EPS_B * Fr2 : 0, k = K_VISC * nu2 / (D * D);
+  const dt = 0.002, tMax = opt.tMax || 900, zEnd = h / 2 + 12 * D, every = opt.every || 10;
+  let z = -(h / 2 + 1.5 * D), U = p.Uentry > 0 ? p.Uentry : U1, B = 0, t = 0, Umin = U, zMin = z, tPass = null, n = 0, reversed = false, rise = 0, zDeep = z;
+  const T = [], Z = [], Us = [];
+  while (t < tMax) {
+    const f = 0.5 * (1 + erf(al * z)), rho = rho1 + (rho2 - rho1) * f, nu = nu1 + (nu2 - nu1) * f, drho = (rho2 - rho1) * al / Math.sqrt(Math.PI) * Math.exp(-al * al * z * z);
+    if (n % every === 0) { T.push(t); Z.push(z); Us.push(U); }
+    U += dt * ((rhoS - rho) * V * G - drag(U, rho, nu, D) - G * B) / ((rhoS + 0.5 * rho) * V);
+    B = Math.max(B + dt * (eps * V * U * drho - B * Math.abs(U) / (L_LOSS * D) - k * B), 0);
+    z += dt * U; t += dt; n++;
+    if (U < Umin) { Umin = U; zMin = z; }
+    if (z > zDeep) zDeep = z; else rise = Math.max(rise, zDeep - z);
+    if (U < 0 && !reversed) { reversed = true; if (opt.stopAtReversal) break; }
+    if (z >= zEnd) { tPass = t; break; }
+  }
+  T.push(t); Z.push(z); Us.push(U);
+  let outcome = 'crossing'; if (Umin < 0) outcome = 'bounce'; else if (Umin < U2 - 0.02 * U1) outcome = 'minimum';
+  return { T, Z, U: Us, U1, U2, Fr2, Fr1: U1 / Math.sqrt(gp * D), Ga: Math.sqrt(gp * D * D * D) / nu2, Re1: (p.Uentry > 0 ? p.Uentry : U1) * D / nu1, Re2: U2 * D / nu2,
+    eps, Umin, zMin, tPass, outcome, rise, zEnd };
+}
+function bounceLimit(p) { let lo = 0, hi = 1.2 * Math.sqrt(G * (p.rho2 - p.rho1) / p.rho2 * p.D);
+  for (let i = 0; i < 14; i++) { const m = 0.5 * (lo + hi); const q = Object.assign({}, p, { rhoS: densityFromSpeed(m, p.rho2, p.nu2, p.D), Uentry: 0 });
+    if (simulate(q, { stopAtReversal: true, every: 1e9 }).Umin < 0) lo = m; else hi = m; }
+  return { U2: lo, rhoS: densityFromSpeed(lo, p.rho2, p.nu2, p.D) }; }
+
+// ---------- inputs ----------
+const $ = id => document.getElementById(id), val = id => parseFloat($(id).value);
+const PRESETS = {
+  salt:    { D: 10, wU2: true,  U2: 12,  rho1: 1113.6, rho2: 1127.0, nu1: 1.62, nu2: 1.72, h: 33 },
+  gly:     { D: 10, wU2: true,  U2: 15,  rho1: 1086.0, rho2: 1104.3, nu1: 2.90, nu2: 3.89, h: 17 },
+  gly20:   { D: 20, wU2: true,  U2: 9,   rho1: 1086.0, rho2: 1104.3, nu1: 2.90, nu2: 3.89, h: 40 },
+  camassa: { D: 5,  wU2: false, rhoS: 1039.97, rho1: 997.0, rho2: 1037.6, nu1: 1.00, nu2: 1.08, h: 8.7 },
+  abaid:   { D: 5.05, wU2: false, rhoS: 1045, rho1: 999.0, rho2: 1039.0, nu1: 1.00, nu2: 1.07, h: 28 }
+};
+function applyPreset(name) { const q = PRESETS[name]; if (!q) return;
+  for (const k of ['D', 'rho1', 'rho2', 'nu1', 'nu2', 'h']) $(k).value = q[k];
+  $('wU2').checked = q.wU2; $('wRho').checked = !q.wU2; if (q.wU2) $('U2').value = q.U2; else $('rhoS').value = q.rhoS; $('term').checked = true; }
+function readInputs() {
+  const p = { D: val('D') / 1e3, rho1: val('rho1'), rho2: val('rho2'), nu1: val('nu1') * 1e-6, nu2: val('nu2') * 1e-6, h: val('h') / 1e3 };
+  for (const k in p) if (!(p[k] > 0)) return { error: 'Fill in every field with a positive number.' };
+  if (p.rho2 <= p.rho1) return { error: 'The lower layer must be denser than the upper layer.' };
+  if ($('wU2').checked) { const u = val('U2') / 1e3; if (!(u > 0)) return { error: 'Give a settling speed above zero, or switch to sphere density.' };
+    p.rhoS = densityFromSpeed(u, p.rho2, p.nu2, p.D); $('rhoS').value = p.rhoS.toFixed(2); }
+  else { p.rhoS = val('rhoS'); if (!(p.rhoS > 0)) return { error: 'Give the sphere density.' };
+    $('U2').value = (terminalSpeed(p.rhoS, p.rho2, p.nu2, p.D) * 1e3).toFixed(2); }
+  $('U2').disabled = !$('wU2').checked; $('rhoS').disabled = $('wU2').checked; $('Uin').disabled = $('term').checked;
+  if ($('term').checked) { p.Uentry = 0; $('Uin').value = (terminalSpeed(p.rhoS, p.rho1, p.nu1, p.D) * 1e3).toFixed(1); } else p.Uentry = Math.max(val('Uin') || 0, 0) / 1e3;
+  p.unc = Math.min(Math.max(val('unc') || 0, 0), 80) / 100; return p; }
+
+// ---------- drawing ----------
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs, text) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; }
+function ticks(lo, hi, n) { const span = hi - lo || 1, raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+  const step = (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * mag, out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10)); return out; }
+function frame(svg, o) { // o: W,H,x0,x1,y0,y1 (y1 at the bottom when o.down), xlabel, ylabel
+  svg.replaceChildren(); const m = { l: 52, r: 14, t: 12, b: 42 }, W = o.W, H = o.H, pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const X = v => m.l + (v - o.x0) / (o.x1 - o.x0) * pw, Y = v => o.down ? m.t + (v - o.y0) / (o.y1 - o.y0) * ph : m.t + ph - (v - o.y0) / (o.y1 - o.y0) * ph;
+  const g = el('g', { 'font-family': 'var(--mono)', 'font-size': 12.5, fill: 'var(--muted)' }); svg.appendChild(g);
+  for (const v of ticks(o.x0, o.x1, 6)) { g.appendChild(el('line', { x1: X(v), x2: X(v), y1: m.t, y2: m.t + ph, stroke: 'var(--line)', 'stroke-width': 1 })); g.appendChild(el('text', { x: X(v), y: m.t + ph + 15, 'text-anchor': 'middle' }, v)); }
+  for (const v of ticks(o.y0, o.y1, 6)) { g.appendChild(el('line', { x1: m.l, x2: m.l + pw, y1: Y(v), y2: Y(v), stroke: 'var(--line)', 'stroke-width': 1 })); g.appendChild(el('text', { x: m.l - 7, y: Y(v) + 4, 'text-anchor': 'end' }, v)); }
+  g.appendChild(el('text', { x: m.l + pw / 2, y: H - 8, 'text-anchor': 'middle', 'font-family': 'var(--sans)', 'font-size': 13.5 }, o.xlabel));
+  g.appendChild(el('text', { x: 14, y: m.t + ph / 2, 'text-anchor': 'middle', transform: `rotate(-90 14 ${m.t + ph / 2})`, 'font-family': 'var(--sans)', 'font-size': 13.5 }, o.ylabel));
+  return { X, Y, m, pw, ph }; }
+function path(xs, ys, X, Y) { let d = ''; for (let i = 0; i < xs.length; i++) d += (i ? 'L' : 'M') + X(xs[i]).toFixed(1) + ' ' + Y(ys[i]).toFixed(1); return d; }
+function hover(svg, f, pts, tip, fmt) { // pts: [{x,y,label values}] in data units; shows the nearest point
+  const dot = el('circle', { r: 4.5, fill: 'var(--accent)', stroke: 'var(--surface)', 'stroke-width': 2, visibility: 'hidden' }); svg.appendChild(dot);
+  svg.onpointermove = e => { const r = svg.getBoundingClientRect(), sx = (e.clientX - r.left) / r.width * svg.viewBox.baseVal.width, sy = (e.clientY - r.top) / r.height * svg.viewBox.baseVal.height;
+    let best = 0, bd = 1e9; for (let i = 0; i < pts.length; i++) { const dx = f.X(pts[i].x) - sx, dy = f.Y(pts[i].y) - sy, d = dx * dx + dy * dy; if (d < bd) { bd = d; best = i; } }
+    dot.setAttribute('cx', f.X(pts[best].x)); dot.setAttribute('cy', f.Y(pts[best].y)); dot.setAttribute('visibility', 'visible'); tip.textContent = fmt(pts[best]); };
+  svg.onpointerleave = () => { dot.setAttribute('visibility', 'hidden'); tip.textContent = ''; }; }
+const pad = (lo, hi, f) => [lo - (hi - lo) * f, hi + (hi - lo) * f];
+
+function drawSpeed(p, r, r0, rLo, rHi) {
+  const mm = a => a.map(v => v * 1e3), all = [...r.U, ...r0.U, ...(rLo ? rLo.U : []), ...(rHi ? rHi.U : [])].map(v => v * 1e3);
+  let [x0, x1] = pad(Math.min(0, ...all), Math.max(...all), 0.06); const y0 = r.Z[0] * 1e3, y1 = r.zEnd * 1e3, svg = $('cSpeed');
+  const f = frame(svg, { W: 460, H: 380, x0, x1, y0, y1, down: true, xlabel: 'speed, downward (mm/s)', ylabel: 'depth below interface centre (mm)' });
+  svg.insertBefore(el('rect', { x: f.m.l, width: f.pw, y: f.Y(-p.h * 500), height: f.Y(p.h * 500) - f.Y(-p.h * 500), fill: 'var(--band)' }), svg.firstChild);
+  if (x0 < 0) svg.appendChild(el('line', { x1: f.X(0), x2: f.X(0), y1: f.m.t, y2: f.m.t + f.ph, stroke: 'var(--ghost)', 'stroke-width': 1 }));
+  if (rLo && rHi) for (const q of [rLo, rHi]) svg.appendChild(el('path', { d: path(mm(q.U), mm(q.Z), f.X, f.Y), fill: 'none', stroke: 'var(--accent-soft)', 'stroke-width': 3, 'stroke-linejoin': 'round' }));
+  svg.appendChild(el('path', { d: path(mm(r0.U), mm(r0.Z), f.X, f.Y), fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1.6, 'stroke-dasharray': '5 4' }));
+  svg.appendChild(el('path', { d: path(mm(r.U), mm(r.Z), f.X, f.Y), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2.2, 'stroke-linejoin': 'round' }));
+  hover(svg, f, r.T.map((t, i) => ({ x: r.U[i] * 1e3, y: r.Z[i] * 1e3, t })), $('tipSpeed'), q => `depth ${q.y.toFixed(1)} mm   speed ${q.x.toFixed(2)} mm/s   time ${q.t.toFixed(1)} s`); }
+function drawTime(p, r, r0) {
+  const tEnd = Math.max(r.T[r.T.length - 1], 1), y0 = r.Z[0] * 1e3, y1 = r.zEnd * 1e3, svg = $('cTime');
+  const f = frame(svg, { W: 460, H: 380, x0: 0, x1: tEnd * 1.03, y0, y1, down: true, xlabel: 'time (s)', ylabel: 'depth below interface centre (mm)' });
+  svg.insertBefore(el('rect', { x: f.m.l, width: f.pw, y: f.Y(-p.h * 500), height: f.Y(p.h * 500) - f.Y(-p.h * 500), fill: 'var(--band)' }), svg.firstChild);
+  const mm = a => a.map(v => v * 1e3);
+  svg.appendChild(el('path', { d: path(r0.T, mm(r0.Z), f.X, f.Y), fill: 'none', stroke: 'var(--ghost)', 'stroke-width': 1.6, 'stroke-dasharray': '5 4' }));
+  svg.appendChild(el('path', { d: path(r.T, mm(r.Z), f.X, f.Y), fill: 'none', stroke: 'var(--accent)', 'stroke-width': 2.2, 'stroke-linejoin': 'round' }));
+  hover(svg, f, r.T.map((t, i) => ({ x: t, y: r.Z[i] * 1e3, u: r.U[i] * 1e3 })), $('tipTime'), q => `time ${q.x.toFixed(1)} s   depth ${q.y.toFixed(1)} mm   speed ${q.u.toFixed(2)} mm/s`); }
+// bounce limit of the equations for an interface two diameters thick and equal viscosities
+const LIMIT = [[40, 0.168], [60, 0.192], [85, 0.205], [105, 0.209], [150, 0.209], [170, 0.207], [220, 0.200], [320, 0.183], [500, 0.151], [600, 0.135]];
+function drawMap(r) {
+  const svg = $('cMap'), x1 = Math.max(600, Math.ceil(r.Ga / 100) * 100 + 50), y1 = Math.max(0.6, Math.ceil(r.Fr2 * 12) / 10);
+  const f = frame(svg, { W: 460, H: 300, x0: 0, x1, y0: 0, y1, xlabel: 'Ga = √(g′D³)/ν₂', ylabel: 'Fr₂ = U₂/√(g′D)' });
+  svg.insertBefore(el('rect', { x: f.X(100), width: f.X(270) - f.X(100), y: f.m.t, height: f.ph, fill: 'var(--band)' }), svg.firstChild);
+  let d = `M${f.X(LIMIT[0][0])} ${f.Y(0)}`; for (const [g, v] of LIMIT) d += `L${f.X(g).toFixed(1)} ${f.Y(v).toFixed(1)}`; d += `L${f.X(600)} ${f.Y(0)}Z`;
+  svg.appendChild(el('path', { d, fill: 'var(--rev-bg)', stroke: 'none' }));
+  svg.appendChild(el('path', { d: path(LIMIT.map(a => a[0]), LIMIT.map(a => a[1]), f.X, f.Y), fill: 'none', stroke: 'var(--rev)', 'stroke-width': 2 }));
+  svg.appendChild(el('circle', { cx: f.X(Math.min(r.Ga, x1)), cy: f.Y(Math.min(r.Fr2, y1)), r: 6, fill: 'var(--accent)', stroke: 'var(--surface)', 'stroke-width': 2 }));
+  svg.appendChild(el('text', { x: f.X(Math.min(r.Ga, x1)) + 10, y: f.Y(Math.min(r.Fr2, y1)) - 8, 'font-size': 12, fill: 'var(--ink)', 'font-family': 'var(--sans)' }, 'this sphere')); }
+
+// ---------- results ----------
+const WORD = { bounce: 'Bounces', minimum: 'Slows, then recovers', crossing: 'Passes almost unaffected' };
+function fmt(v, d) { return (Math.abs(v) < 0.5 * Math.pow(10, -d) ? 0 : v).toFixed(d); }
+function update() {
+  const p = readInputs(), pill = $('pill');
+  if (p.error) { pill.className = 'pill none'; pill.textContent = 'Check the inputs'; $('verdictText').textContent = p.error; return; }
+  if (p.rhoS <= p.rho2) { pill.className = 'pill none'; pill.textContent = 'Does not pass'; $('verdictText').textContent = 'The sphere is not denser than the lower layer, so it stays at the interface. Raise its density or its settling speed.';
+    for (const id of ['tUmin', 'tUminS', 'tPass', 'tPassS', 'tLim', 'tLimS']) $(id).textContent = '–'; for (const id of ['cSpeed', 'cTime', 'cMap']) $(id).replaceChildren(); $('numbers').tBodies[0].replaceChildren(); $('notes').replaceChildren(); return; }
+  const r = simulate(p), r0 = simulate(p, { force: false }); let rLo = null, rHi = null;
+  if (p.unc > 0) { const ex = p.rhoS - p.rho2; rLo = simulate(Object.assign({}, p, { rhoS: p.rho2 + ex * (1 - p.unc) })); rHi = simulate(Object.assign({}, p, { rhoS: p.rho2 + ex * (1 + p.unc) })); }
+  const lim = bounceLimit(p), mm = v => v * 1e3;
+  pill.className = 'pill ' + r.outcome; pill.textContent = WORD[r.outcome];
+  const same = !rLo || (rLo.outcome === r.outcome && rHi.outcome === r.outcome);
+  let text = r.outcome === 'bounce' ? `The sphere stops ${fmt(mm(r.zMin), 0)} mm below the interface centre and rises by ${fmt(mm(r.rise), 1)} mm before it sinks again.`
+    : r.outcome === 'minimum' ? `The sphere slows to ${fmt(100 * r.Umin / r.U2, 0)}% of its final speed and keeps going.` : 'The sphere changes smoothly from its upper to its lower settling speed.';
+  text += rLo ? (same ? ` The outcome is the same if the excess weight is ${Math.round(p.unc * 100)}% lower or higher.` : ` The outcome changes within ±${Math.round(p.unc * 100)}% of the excess weight (${WORD[rLo.outcome].toLowerCase()} to ${WORD[rHi.outcome].toLowerCase()}), so this is not a safe prediction.`) : '';
+  $('verdictText').textContent = text;
+  $('tUmin').textContent = fmt(mm(r.Umin), 2) + ' mm/s';
+  $('tUminS').textContent = `at ${fmt(mm(r.zMin), 0)} mm below centre` + (rLo ? `; ${fmt(mm(rLo.Umin), 2)} to ${fmt(mm(rHi.Umin), 2)} with the uncertainty` : '');
+  $('tPass').textContent = r.tPass ? fmt(r.tPass, 1) + ' s' : 'over 900 s';
+  $('tPassS').textContent = r0.tPass ? `${fmt(r0.tPass, 1)} s with no carried fluid` : '';
+  $('tLim').textContent = fmt(mm(lim.U2), 1) + ' mm/s';
+  $('tLimS').textContent = `sphere within ${fmt(lim.rhoS - p.rho2, 2)} kg/m³ of the lower layer`;
+  drawSpeed(p, r, r0, rLo, rHi); drawTime(p, r, r0); drawMap(r);
+  const rows = [['Settling speed, upper layer U₁', fmt(mm(r.U1), 1) + ' mm/s'], ['Settling speed, lower layer U₂', fmt(mm(r.U2), 2) + ' mm/s'], ['Excess density over lower layer', fmt(p.rhoS - p.rho2, 2) + ' kg/m³'],
+    ['Galileo number Ga', fmt(r.Ga, 0)], ['Lower-layer Froude number Fr₂', fmt(r.Fr2, 3)], ['Entry Froude number Fr₁', fmt(r.Fr1, 2)], ['Entry Reynolds number', fmt(r.Re1, 0)], ['Lower-layer Reynolds number', fmt(r.Re2, 0)],
+    ['Interface thickness in diameters', fmt(p.h / p.D, 2)], ['Carried volume, sphere volumes', fmt(r.eps, 3)]];
+  $('numbers').tBodies[0].replaceChildren(...rows.map(([a, b]) => { const tr = document.createElement('tr'); for (const s of [a, b]) { const td = document.createElement('td'); td.textContent = s; tr.appendChild(td); } return tr; }));
+  const notes = [];
+  if (r.Re1 < 20) notes.push(['w', `Entry Reynolds number ${fmt(r.Re1, 0)}: the model is known to fail for small, slow particles (it predicts too little slowing).`]);
+  else if (r.Re1 < 100) notes.push(['w', `Entry Reynolds number ${fmt(r.Re1, 0)}: between 15 and 100 the model has not been tested.`]);
+  else if (r.Re1 > 450) notes.push(['w', `Entry Reynolds number ${fmt(r.Re1, 0)}: above about 450 the wake is unsteady and the model has not been tested.`]);
+  else notes.push(['', `Entry Reynolds number ${fmt(r.Re1, 0)} is inside the tested range, about 100 to 450.`]);
+  if (r.Ga < 100 || r.Ga > 270) notes.push(['w', `Ga = ${fmt(r.Ga, 0)}: the bounce limit has been checked against measurements only for Ga of about 100 to 270.`]);
+  if (p.h / p.D > 3.5) notes.push(['w', `Interface ${fmt(p.h / p.D, 1)} diameters thick: thick interfaces were tested with one data set only, up to 13 diameters.`]);
+  if (Math.abs(r.Fr2 - mm(lim.U2) / mm(r.U2) * r.Fr2) < 0.03) notes.push(['w', 'The sphere is close to the bounce limit. In the measurements about one sphere in ten near the limit falls on the other side.']);
+  if (!$('wU2').checked) notes.push(['w', `The weight comes from the sphere density. The outcome depends on the excess of ${fmt(p.rhoS - p.rho2, 2)} kg/m³; an error of ${fmt(0.1 * (p.rhoS - p.rho2), 2)} kg/m³ in it already matters. A measured settling speed in the lower-layer fluid is safer.`]);
+  notes.push(['', 'Typical error of the slowest speed for measured spheres: 0.02 of the entry speed, here ' + fmt(0.02 * mm(r.U1), 1) + ' mm/s.']);
+  notes.push(['', 'Inside the interface the model slows the sphere later than real spheres do. Trust the slowest speed and the outcome more than the exact shape of the curve in the shaded band.']);
+  $('notes').replaceChildren(...notes.map(([c, t]) => { const li = document.createElement('li'); if (c) li.className = c; li.textContent = t; return li; })); }
+$('preset').addEventListener('change', () => { applyPreset($('preset').value); update(); });
+$('inputs').addEventListener('input', e => { if (e.target.id !== 'preset') update(); });
+$('inputs').addEventListener('change', e => { if (e.target.id !== 'preset') update(); });
+$('inputs').addEventListener('submit', e => e.preventDefault());
+update();
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
